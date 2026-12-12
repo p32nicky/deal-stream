@@ -53,27 +53,47 @@ def image_for(shape):
     return next(i.id for i in imgs if "Minimal" not in i.display_name)
 
 
-for shape, ocpu, mem in TRIES:
-    assert shape in ALWAYS_FREE
-    details = oci.core.models.LaunchInstanceDetails(
-        compartment_id=comp, availability_domain=ad, display_name=NAME, shape=shape,
-        source_details=oci.core.models.InstanceSourceViaImageDetails(image_id=image_for(shape)),
-        create_vnic_details=oci.core.models.CreateVnicDetails(subnet_id=subnet, assign_public_ip=True),
-        metadata={"ssh_authorized_keys": SSH_PUB})
-    if ocpu:
-        details.shape_config = oci.core.models.LaunchInstanceShapeConfigDetails(ocpus=ocpu, memory_in_gbs=mem)
-    label = f"{shape} {ocpu or ''}/{mem or ''}"
-    try:
-        inst = compute.launch_instance(details).data
-    except oci.exceptions.ServiceError as e:
-        print(f"FAIL {label}: {e.status} {e.code} {e.message[:120]}")
-        time.sleep(30 if e.status == 429 else 8)
-        continue
-    print(f"LAUNCHED {label}, waiting for RUNNING...")
-    inst = oci.wait_until(compute, compute.get_instance(inst.id), "lifecycle_state", "RUNNING",
-                          max_wait_seconds=900).data
-    print(f"RUNNING {label} ip={public_ip(inst)}")
-    sys.exit(0)
+IMAGES = {}
 
-print("NO CAPACITY this round")
+
+def one_round():
+    for shape, ocpu, mem in TRIES:
+        assert shape in ALWAYS_FREE
+        if shape not in IMAGES:
+            IMAGES[shape] = image_for(shape)
+        details = oci.core.models.LaunchInstanceDetails(
+            compartment_id=comp, availability_domain=ad, display_name=NAME, shape=shape,
+            source_details=oci.core.models.InstanceSourceViaImageDetails(image_id=IMAGES[shape]),
+            create_vnic_details=oci.core.models.CreateVnicDetails(subnet_id=subnet, assign_public_ip=True),
+            metadata={"ssh_authorized_keys": SSH_PUB})
+        if ocpu:
+            details.shape_config = oci.core.models.LaunchInstanceShapeConfigDetails(ocpus=ocpu, memory_in_gbs=mem)
+        label = f"{shape} {ocpu or ''}/{mem or ''}"
+        try:
+            inst = compute.launch_instance(details).data
+        except oci.exceptions.ServiceError as e:
+            print(f"FAIL {label}: {e.status} {e.code} {e.message[:80]}", flush=True)
+            time.sleep(30 if e.status == 429 else 10)
+            continue
+        print(f"LAUNCHED {label}, waiting for RUNNING...", flush=True)
+        inst = oci.wait_until(compute, compute.get_instance(inst.id), "lifecycle_state", "RUNNING",
+                              max_wait_seconds=900).data
+        print(f"RUNNING {label} ip={public_ip(inst)}", flush=True)
+        return True
+    return False
+
+
+# Keep trying for LOOP_MINUTES (default: one round), pausing between rounds.
+end = time.time() + 60 * float(os.environ.get("LOOP_MINUTES", "0"))
+rnd = 0
+while True:
+    rnd += 1
+    print(f"--- round {rnd} {time.strftime('%H:%M:%S')}", flush=True)
+    if one_round():
+        sys.exit(0)
+    if time.time() + 180 > end:
+        break
+    time.sleep(120)
+
+print("NO CAPACITY this run")
 sys.exit(3)
