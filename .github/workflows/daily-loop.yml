@@ -10,6 +10,12 @@ on:
       max:
         description: "Max products"
         default: "60"
+      uploads:
+        description: "How many clips to upload (0 = none)"
+        default: "6"
+      privacy:
+        description: "public, unlisted or private"
+        default: "public"
 
 permissions:
   contents: write
@@ -42,3 +48,18 @@ jobs:
           gh release delete loop-latest -y --cleanup-tag 2>/dev/null || true
           gh release create loop-latest "$d/loop.mp4" "$d/clips.tgz" "$d/stream_description.txt" "$d/uploads.json" \
             --title "Deal loop $(basename "$d")" --notes "Built $(date -u)" --latest
+      - name: Upload top deals as YouTube videos
+        if: github.event_name == 'schedule' || github.event.inputs.uploads != '0'
+        working-directory: maker
+        env:
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+          YT_PRIVACY: ${{ github.event.inputs.privacy || 'public' }}
+        run: |
+          pip install -q google-api-python-client google-auth
+          python upload.py --dir "$(ls -d out/*/ | tail -1)" --n "${{ github.event.inputs.uploads || '6' }}" || true
+          git config user.name "deal-stream-bot"
+          git config user.email "deal-stream-bot@users.noreply.github.com"
+          git add uploaded.json
+          git commit -m "Record uploaded deals" && git push || echo "nothing to record"
