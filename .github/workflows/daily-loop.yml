@@ -1,0 +1,44 @@
+name: daily-deal-loop
+
+# Every day: pull deals, write narration, render loop.mp4 + per-product clips,
+# publish them as the "loop-latest" release for the stream server to download.
+on:
+  schedule:
+    - cron: "15 13 * * *"   # 5:15 AM Pacific
+  workflow_dispatch:
+    inputs:
+      max:
+        description: "Max products"
+        default: "60"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-dejavu-core
+      - run: pip install -q edge-tts pillow qrcode tzdata
+      - name: Build loop
+        working-directory: maker
+        env:
+          AMAZON_CREATORS_CLIENT_ID: ${{ secrets.AMAZON_CREATORS_CLIENT_ID }}
+          AMAZON_CREATORS_CLIENT_SECRET: ${{ secrets.AMAZON_CREATORS_CLIENT_SECRET }}
+          AMAZON_ASSOCIATE_TAG: nicdav09-20
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: python make_loop.py --max "${{ github.event.inputs.max || '60' }}" --out out
+      - name: Publish release loop-latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          d=$(ls -d maker/out/*/ | tail -1)
+          (cd "$d" && tar czf clips.tgz clips uploads.json)
+          gh release delete loop-latest -y --cleanup-tag 2>/dev/null || true
+          gh release create loop-latest "$d/loop.mp4" "$d/clips.tgz" "$d/stream_description.txt" "$d/uploads.json" \
+            --title "Deal loop $(basename "$d")" --notes "Built $(date -u)" --latest
