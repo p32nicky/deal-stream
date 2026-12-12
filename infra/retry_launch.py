@@ -67,8 +67,7 @@ for shape, ocpu, mem in TRIES:
         inst = compute.launch_instance(details).data
     except oci.exceptions.ServiceError as e:
         print(f"FAIL {label}: {e.status} {e.code} {e.message[:120]}")
-        if e.status == 429:
-            time.sleep(20)
+        time.sleep(30 if e.status == 429 else 8)
         continue
     print(f"LAUNCHED {label}, waiting for RUNNING...")
     inst = oci.wait_until(compute, compute.get_instance(inst.id), "lifecycle_state", "RUNNING",
