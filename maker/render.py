@@ -119,12 +119,14 @@ def product_slide(deal, script, stamp, path):
         lt = f"List {deal['list_price']}"
         d.text((lx, y + 26), lt, font=lf, fill=MUTED)
         d.line([lx, y + 44, lx + d.textlength(lt, font=lf), y + 44], fill=MUTED, width=2)
-    d.text((x, y + 82), f"Price as of {stamp}. Prices change - check Amazon for today's price.",
-           font=font("reg", 18), fill=MUTED)
+    nf2 = font("reg", 18)
+    for i, line in enumerate(wrap(d, f"Price as of {stamp}. Prices change - check Amazon for today's price.",
+                                  nf2, W - x - 230)):
+        d.text((x, y + 82 + i * 24), line, font=nf2, fill=MUTED)
     # QR
     qr = qrcode.make(deal["url"], box_size=4, border=2).convert("RGB").resize((150, 150), Image.NEAREST)
-    img.paste(qr, (W - 190, H - 44 - 175))
-    d.text((W - 196, H - 44 - 24), "Scan for deal", font=font("reg", 18), fill=MUTED)
+    img.paste(qr, (W - 190, H - 44 - 210))
+    d.text((W - 178, H - 44 - 54), "Scan for deal", font=font("reg", 18), fill=MUTED)
     footer(d)
     img.save(path)
 
