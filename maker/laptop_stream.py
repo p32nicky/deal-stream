@@ -74,10 +74,27 @@ def download(url, dest):
     os.replace(tmp, dest)
 
 
+def ffmpeg_exe():
+    # Call the real exe, not scoop's shim: killing the shim leaves ffmpeg running, still streaming
+    # and holding loop.mp4 open (PermissionError when swapping in the new loop).
+    real = os.path.expanduser(r"~\scoop\apps\ffmpeg\current\bin\ffmpeg.exe")
+    return real if os.path.exists(real) else (shutil.which("ffmpeg") or "ffmpeg")
+
+
+def stop(proc):
+    if proc and proc.poll() is None:
+        subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"], capture_output=True,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        try:
+            proc.wait(15)
+        except subprocess.TimeoutExpired:
+            pass
+
+
 def start_ffmpeg(path, key):
     # -c copy: the loop is already encoded stream-ready, so this uses almost no CPU.
     return subprocess.Popen(
-        [shutil.which("ffmpeg") or "ffmpeg", "-hide_banner", "-loglevel", "error", "-re", "-stream_loop", "-1", "-i", path,
+        [ffmpeg_exe(), "-hide_banner", "-loglevel", "error", "-re", "-stream_loop", "-1", "-i", path,
          "-c", "copy", "-f", "flv", f"rtmp://a.rtmp.youtube.com/live2/{key}"],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -115,12 +132,12 @@ def main():
                     download(url, nxt)
                     # strip any x264 filler data: YouTube sits on "Preparing" forever when it is present
                     fixed = nxt + ".fix.mp4"
-                    if subprocess.run([shutil.which("ffmpeg") or "ffmpeg", "-v", "error", "-y", "-i", nxt, "-c", "copy",
+                    if subprocess.run([ffmpeg_exe(), "-v", "error", "-y", "-i", nxt, "-c", "copy",
                                        "-bsf:v", "filter_units=remove_types=12", fixed],
                                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).returncode == 0:
                         os.replace(fixed, nxt)
                     if proc:
-                        proc.terminate(); proc.wait(15); proc = None
+                        stop(proc); proc = None
                     os.replace(nxt, current)
                     have = stamp
                     log(f"new loop {stamp}")
@@ -152,20 +169,19 @@ def main():
                         open(os.path.join(WORK, "stream_description.txt"), encoding="utf-8").read())
                     log(f"no broadcast, created https://youtu.be/{vid}; reconnecting")
                     last_create, missing = time.time(), 0
-                    proc.terminate(); proc.wait(15); proc = None
+                    stop(proc); proc = None
                     continue
                 if state == "live" and not seen_live:  # new broadcast (after sleep/power-off): set description now
                     sync_description()
                 seen_live = state == "live"
                 if stuck >= 2:
                     log("broadcast stuck on Preparing, reconnecting")
-                    proc.terminate(); proc.wait(15); proc = None; stuck = 0
+                    stop(proc); proc = None; stuck = 0
                     continue
             except Exception as e:
                 log(f"watch failed: {type(e).__name__}")
         time.sleep(10)
-    if proc:
-        proc.terminate()
+    stop(proc)
     log("stopped (STOP file)")
 
 

@@ -47,6 +47,9 @@ def _gemini(prompt):
                 break
             except (KeyError, json.JSONDecodeError) as e:
                 last = f"{model} bad output {e}"
+            except (TimeoutError, urllib.error.URLError, OSError) as e:  # slow/dropped connection: retry
+                last = f"{model} {type(e).__name__}"
+                time.sleep(10 * (attempt + 1))
     raise RuntimeError(f"Gemini failed: {last}")
 
 
@@ -59,7 +62,12 @@ def write(deals, chunk=15):
         part = [{"asin": d["asin"], "title": d["title"], "brand": d["brand"],
                  "features": [f[:400] for f in d["features"]], "percent_off": d["pct"]}
                 for d in deals[i:i + chunk]]
-        for row in _gemini(PROMPT + json.dumps(part, ensure_ascii=False)):
+        try:
+            rows = _gemini(PROMPT + json.dumps(part, ensure_ascii=False))
+        except RuntimeError as e:  # one bad chunk shouldn't sink the whole build
+            print("narration chunk skipped:", e)
+            continue
+        for row in rows:
             text = " ".join([row.get("line", ""), row.get("about", ""), *row.get("details", [])]).lower()
             if any(b in text for b in BANNED):
                 continue  # drop anything that slipped a first-hand claim
