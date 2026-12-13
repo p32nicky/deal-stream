@@ -64,7 +64,7 @@ def fetch(max_items=60, n_queries=10, min_pct=25):
             continue
         for it in items:
             p = parse(it)
-            if p and p["asin"] not in seen:
+            if p and p["pct"] >= min_pct and p["asin"] not in seen:
                 seen.add(p["asin"])
                 p["query"] = kw
                 out.append(p)
