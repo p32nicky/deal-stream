@@ -27,7 +27,7 @@ def yt():
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dir", required=True, help="out/<date> folder with uploads.json and clips/")
-    ap.add_argument("--n", type=int, default=6)
+    ap.add_argument("--n", type=int, default=5)
     a = ap.parse_args()
 
     state = json.load(open(STATE)) if os.path.exists(STATE) else {}
