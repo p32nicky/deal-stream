@@ -101,7 +101,7 @@ def main():
     key = stream_key()
     current = os.path.join(WORK, "loop.mp4")
     have, proc, last_check = None, None, 0
-    last_watch, stuck, last_kick = 0, 0, 0
+    last_watch, stuck, last_kick, seen_live = 0, 0, 0, False
     log("started")
     while not os.path.exists(os.path.join(HERE, "STOP")):
         if time.time() - last_check > CHECK_EVERY or not os.path.exists(current):
@@ -128,15 +128,18 @@ def main():
                 log(f"ffmpeg exited {proc.returncode}, restarting")
                 time.sleep(15)
             proc = start_ffmpeg(current, key)
+            seen_live, last_watch = False, time.time()
             log("streaming")
         # YouTube sometimes sits on "Preparing stream" after a new broadcast starts; a reconnect fixes it.
-        if proc and proc.poll() is None and time.time() - last_watch > 90:
+        # API quota is shared with the daily uploads: poll every 90s only until live, then every 30 min.
+        if proc and proc.poll() is None and time.time() - last_watch > (1800 if seen_live else 90):
             last_watch = time.time()
             try:
                 state = broadcast_state()
                 stuck = stuck + 1 if state == "ready" else 0
-                if state:  # a new broadcast (after sleep/power-off) gets today's description within minutes
+                if state == "live" and not seen_live:  # new broadcast (after sleep/power-off): set description now
                     sync_description()
+                seen_live = state == "live"
                 if stuck >= 2:
                     log("broadcast stuck on Preparing, reconnecting")
                     proc.terminate(); proc.wait(15); proc = None; stuck = 0
