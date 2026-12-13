@@ -70,7 +70,7 @@ def footer(d, label="#ad"):
     d.text((24, H - 33), f"{label}  ·  {DISCLOSURE}  ·  Links in description", font=font("reg", 19), fill=MUTED)
 
 
-def product_slide(deal, script, stamp, path):
+def product_slide(deal, script, stamp, path, number=None):
     img = _bg()
     d = ImageDraw.Draw(img)
     # product image on a white card
@@ -86,6 +86,14 @@ def product_slide(deal, script, stamp, path):
     mask = Image.new("L", (460, 460), 0)
     ImageDraw.Draw(mask).rounded_rectangle([0, 0, 460, 460], 22, fill=255)
     img.paste(card, (50, 100), mask)
+
+    if number:  # matches the numbered list in the live stream description
+        tag = f"DEAL #{number}"
+        tf = font("bold", 30)
+        tw = d.textlength(tag, font=tf)
+        d.rounded_rectangle([50, 34, 50 + tw + 32, 82], 12, fill=WHITE)
+        d.text((66, 40), tag, font=tf, fill=(20, 20, 20))
+        d.text((50 + tw + 48, 46), "Link in description", font=font("reg", 22), fill=MUTED)
 
     x = 560
     # badge

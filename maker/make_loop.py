@@ -89,35 +89,44 @@ def main():
 
     for i, d in enumerate(deals):
         s = scripts[d["asin"]]
+        n = len(metas) + 1  # deal number shown on the stream slide and in the description
+        live = w(d["asin"] + "-live.mp4")
         try:
-            render.product_slide(d, s, stamp, w(d["asin"] + ".png"))
             render.tts(s["line"], w(d["asin"] + ".mp3"))
+            # numbered slide for the stream; plain slide for the standalone video upload
+            render.product_slide(d, s, stamp, w(d["asin"] + "-live.png"), number=n)
+            render.segment(w(d["asin"] + "-live.png"), w(d["asin"] + ".mp3"), live)
+            render.product_slide(d, s, stamp, w(d["asin"] + ".png"))
             render.segment(w(d["asin"] + ".png"), w(d["asin"] + ".mp3"), os.path.join(out, "clips", d["asin"] + ".mp4"))
         except Exception as e:
             print("skip", d["asin"], e)
             continue
-        segs.append(os.path.join(out, "clips", d["asin"] + ".mp4"))
-        metas.append(clip_meta(d, s, stamp))
-        if (i + 1) % 8 == 0:
+        segs.append(live)
+        m = clip_meta(d, s, stamp)
+        m["number"] = n
+        metas.append(m)
+        if n % 8 == 0:
             segs.append(w("break.mp4"))
-        print(f"[{i + 1}/{len(deals)}] {s['name']}")
+        print(f"[{n}/{len(deals)}] {s['name']}")
 
     with open(w("concat.txt"), "w") as f:
         f.writelines(f"file '{os.path.abspath(p).replace(os.sep, '/')}'\n" for p in segs)
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", w("concat.txt"),
                     "-c", "copy", "-movflags", "+faststart", os.path.join(out, "loop.mp4")], check=True)
 
-    metas.sort(key=lambda m: -m["pct"])
-    json.dump(metas, open(os.path.join(out, "uploads.json"), "w"), indent=1)
-    lines = ["Nonstop Amazon deals, refreshed daily. " + render.DISCLOSURE,
-             f"Prices checked {stamp} and can change. Check Amazon for current prices.", ""]
-    # YouTube caps descriptions at 5000 chars: short tagged links, biggest discounts first, stop before the cap.
-    for m in metas:
-        row = f"{m['name']} ({m['pct']}% off): https://www.amazon.com/dp/{m['asin']}?tag={TAG}"
-        if sum(len(x) + 1 for x in lines) + len(row) > 4800:
+    # Stream description: every deal, numbered in loop order to match "DEAL #N" on screen.
+    # YouTube caps descriptions at 5000 chars, so shorten names until the whole list fits.
+    head = ["Nonstop Amazon deals, refreshed daily. " + render.DISCLOSURE,
+            f"Prices checked {stamp} and can change. Check Amazon for current prices.",
+            "See a deal on screen? Scan its QR code, or find its DEAL number below.", ""]
+    for name_len in (40, 30, 22, 16, 0):
+        rows = [f"#{m['number']} " + (m["name"][:name_len].rstrip() + " " if name_len else "")
+                + f"({m['pct']}% off): https://amazon.com/dp/{m['asin']}?tag={TAG}" for m in metas]
+        if len("\n".join(head + rows)) <= 4900:
             break
-        lines.append(row)
-    open(os.path.join(out, "stream_description.txt"), "w", encoding="utf-8").write("\n".join(lines))
+    open(os.path.join(out, "stream_description.txt"), "w", encoding="utf-8").write("\n".join(head + rows))
+    metas.sort(key=lambda m: -m["pct"])  # uploads: biggest discounts first
+    json.dump(metas, open(os.path.join(out, "uploads.json"), "w"), indent=1)
     print("LOOP", os.path.join(out, "loop.mp4"), f"{render.duration(os.path.join(out, 'loop.mp4')) / 60:.1f} min")
 
 
