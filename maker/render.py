@@ -17,12 +17,14 @@ ENC = ["-c:v", "libx264", "-preset", "veryfast", "-tune", "stillimage", "-pix_fm
        "-r", "30", "-g", "60", "-keyint_min", "60", "-sc_threshold", "0",
        "-b:v", "1500k", "-maxrate", "2500k", "-bufsize", "5000k",
        "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2"]
-# Stream segments: constant 2500 kbps (filler-padded) so YouTube doesn't flag the still slides as low bitrate.
-LIVE_ENC = ["-c:v", "libx264", "-preset", "veryfast", "-tune", "stillimage", "-pix_fmt", "yuv420p",
+# Stream segments: ~2500 kbps of real picture data. A light moving film grain keeps still slides from
+# compressing to ~700 kbps (YouTube warns below 2500). Never use x264 filler/nal-hrd=cbr: YouTube then
+# sits on "Preparing stream" forever.
+LIVE_ENC = ["-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p",
             "-r", "30", "-g", "60", "-keyint_min", "60", "-sc_threshold", "0",
-            "-b:v", "2500k", "-minrate", "2500k", "-maxrate", "2500k", "-bufsize", "2500k",
-            "-x264-params", "nal-hrd=cbr:force-cfr=1",
+            "-b:v", "2500k", "-maxrate", "3000k", "-bufsize", "6000k",
             "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2"]
+GRAIN = ",noise=alls=5:allf=t"
 
 
 def font(kind, size):
@@ -186,7 +188,7 @@ def segment(slide, audio, out, pad=0.9, live=False):
     dur = duration(audio) + pad
     # thin progress bar along the bottom of the slide
     vf = (f"[0:v]scale={W}:{H},format=yuv420p[b];color=c=0xFF9900:s={W}x6:r=30[bar];"
-          f"[b][bar]overlay=x='-W+W*t/{dur:.2f}':y={H - 50}:eval=frame:shortest=1[v]")
+          f"[b][bar]overlay=x='-W+W*t/{dur:.2f}':y={H - 50}:eval=frame:shortest=1{GRAIN if live else ''}[v]")
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-loop", "1", "-framerate", "30", "-i", slide, "-i", audio,
                     "-filter_complex", vf, "-map", "[v]", "-map", "1:a", "-af", f"apad=pad_dur={pad}",
                     "-t", f"{dur:.2f}", *(LIVE_ENC if live else ENC), out], check=True)

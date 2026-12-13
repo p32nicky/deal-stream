@@ -102,6 +102,7 @@ def main():
     current = os.path.join(WORK, "loop.mp4")
     have, proc, last_check = None, None, 0
     last_watch, stuck, last_kick, seen_live = 0, 0, 0, False
+    missing, last_create = 0, 0
     log("started")
     while not os.path.exists(os.path.join(HERE, "STOP")):
         if time.time() - last_check > CHECK_EVERY or not os.path.exists(current):
@@ -112,6 +113,12 @@ def main():
                 if stamp != have or not os.path.exists(current):
                     nxt = os.path.join(WORK, "next.mp4")
                     download(url, nxt)
+                    # strip any x264 filler data: YouTube sits on "Preparing" forever when it is present
+                    fixed = nxt + ".fix.mp4"
+                    if subprocess.run([shutil.which("ffmpeg") or "ffmpeg", "-v", "error", "-y", "-i", nxt, "-c", "copy",
+                                       "-bsf:v", "filter_units=remove_types=12", fixed],
+                                      creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).returncode == 0:
+                        os.replace(fixed, nxt)
                     if proc:
                         proc.terminate(); proc.wait(15); proc = None
                     os.replace(nxt, current)
@@ -137,6 +144,16 @@ def main():
             try:
                 state = broadcast_state()
                 stuck = stuck + 1 if state == "ready" else 0
+                missing = missing + 1 if state is None else 0
+                if missing >= 2 and time.time() - last_create > 3600:
+                    # YouTube didn't open a broadcast for our key (happens after the laptop sleeps): make one
+                    import set_stream_description
+                    vid = set_stream_description.create_broadcast(
+                        open(os.path.join(WORK, "stream_description.txt"), encoding="utf-8").read())
+                    log(f"no broadcast, created https://youtu.be/{vid}; reconnecting")
+                    last_create, missing = time.time(), 0
+                    proc.terminate(); proc.wait(15); proc = None
+                    continue
                 if state == "live" and not seen_live:  # new broadcast (after sleep/power-off): set description now
                     sync_description()
                 seen_live = state == "live"

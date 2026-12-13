@@ -41,6 +41,32 @@ def update(text):
     return f"updated {done}" if done else "already current"
 
 
+TITLE = "Amazon Deals LIVE - fresh discounts every 3 hours"
+
+
+def create_broadcast(text):
+    """No broadcast exists (e.g. the last one auto-stopped while the laptop slept): make a public one,
+    bind it to the default stream key and let auto-start take it live. ~150 quota units."""
+    import datetime as dt
+    yt = youtube()
+    stream_id = yt.liveStreams().list(part="id", mine=True).execute()["items"][0]["id"]
+    start = (dt.datetime.now(dt.timezone.utc) + dt.timedelta(seconds=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    b = yt.liveBroadcasts().insert(part="snippet,status,contentDetails", body={
+        "snippet": {"title": TITLE, "description": text, "scheduledStartTime": start},
+        "status": {"privacyStatus": "public", "selfDeclaredMadeForKids": False},
+        "contentDetails": {"enableAutoStart": True, "enableAutoStop": False, "enableDvr": True,
+                           "latencyPreference": "low", "monitorStream": {"enableMonitorStream": False}},
+    }).execute()
+    yt.liveBroadcasts().bind(part="id", id=b["id"], streamId=stream_id).execute()
+    try:  # category Education, and declare the paid promotion (affiliate links)
+        yt.videos().update(part="snippet,paidProductPlacementDetails", body={
+            "id": b["id"], "snippet": {"title": TITLE, "description": text, "categoryId": "27"},
+            "paidProductPlacementDetails": {"hasPaidProductPlacement": True}}).execute()
+    except Exception:
+        pass
+    return b["id"]
+
+
 if __name__ == "__main__":
     load_env()
     print(update(open(sys.argv[1], encoding="utf-8").read()))
