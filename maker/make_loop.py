@@ -78,14 +78,14 @@ def main():
 
     def add(slide, text, name):
         render.tts(text, w(name + ".mp3"))
-        render.segment(slide, w(name + ".mp3"), w(name + ".mp4"))
+        render.segment(slide, w(name + ".mp3"), w(name + ".mp4"), live=True)
         segs.append(w(name + ".mp4"))
 
     render.title_slide("Today's Amazon Deals", f"Prices checked {stamp}", w("intro.png"))
     add(w("intro.png"), INTRO, "intro")
     render.title_slide("Links in the description", render.DISCLOSURE, w("break.png"))
     render.tts(BREAK, w("break.mp3"))
-    render.segment(w("break.png"), w("break.mp3"), w("break.mp4"))
+    render.segment(w("break.png"), w("break.mp3"), w("break.mp4"), live=True)
 
     for i, d in enumerate(deals):
         s = scripts[d["asin"]]
@@ -95,7 +95,7 @@ def main():
             render.tts(s["line"], w(d["asin"] + ".mp3"))
             # numbered slide for the stream; plain slide for the standalone video upload
             render.product_slide(d, s, stamp, w(d["asin"] + "-live.png"), number=n)
-            render.segment(w(d["asin"] + "-live.png"), w(d["asin"] + ".mp3"), live)
+            render.segment(w(d["asin"] + "-live.png"), w(d["asin"] + ".mp3"), live, live=True)
             render.product_slide(d, s, stamp, w(d["asin"] + ".png"))
             render.segment(w(d["asin"] + ".png"), w(d["asin"] + ".mp3"), os.path.join(out, "clips", d["asin"] + ".mp4"))
         except Exception as e:
