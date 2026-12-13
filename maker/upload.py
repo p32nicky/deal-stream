@@ -34,7 +34,12 @@ def main():
     cutoff = (dt.date.today() - dt.timedelta(days=30)).isoformat()
     state = {k: v for k, v in state.items() if v >= cutoff}
     metas = json.load(open(os.path.join(a.dir, "uploads.json")))
-    todo = [m for m in metas if m["asin"] not in state and f"tag={TAG}" in m["description"]][: a.n]
+    # --n is a daily cap, whoever triggers the run (late GitHub timer, laptop, server): never exceed it
+    left = max(0, a.n - sum(1 for v in state.values() if v == dt.date.today().isoformat()))
+    if not left:
+        print(f"already uploaded {a.n} today")
+        return
+    todo = [m for m in metas if m["asin"] not in state and f"tag={TAG}" in m["description"]][:left]
     if not todo:
         print("nothing new to upload")
         return

@@ -39,18 +39,28 @@ def latest_asset(name="loop.mp4"):
 
 
 def kick_build_if_stale(stamp, last_kick):
-    """Start a no-upload build when the release is overdue. Returns the new last_kick time."""
+    """Start a build when the release is overdue, and once a day after 5:30 AM a build that also
+    uploads the day's videos (GitHub's timer often never fires). upload.py caps uploads per day,
+    so a late scheduled run can't double up. Returns the new last_kick time."""
     import datetime as dt
     age = time.time() - dt.datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
-    if age < STALE_AFTER or time.time() - last_kick < 3600:
+    marker = os.path.join(WORK, "upload_kick.txt")
+    today = time.strftime("%Y-%m-%d")
+    done_today = os.path.exists(marker) and open(marker).read().strip() == today
+    want_uploads = time.localtime().tm_hour * 60 + time.localtime().tm_min >= 330 and not done_today
+    if not want_uploads and (age < STALE_AFTER or time.time() - last_kick < 3600):
         return last_kick
     gh = shutil.which("gh")
     if not gh:
         log("loop is stale but gh CLI not found")
         return time.time()
-    r = subprocess.run([gh, "workflow", "run", "daily-loop.yml", "-R", REPO, "-f", "max=60", "-f", "uploads=0"],
+    r = subprocess.run([gh, "workflow", "run", "daily-loop.yml", "-R", REPO, "-f", "max=60",
+                        "-f", f"uploads={5 if want_uploads else 0}"],
                        capture_output=True, text=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    log(f"loop {age / 3600:.1f}h old, started a build: {'ok' if r.returncode == 0 else r.stderr.strip()[:120]}")
+    if r.returncode == 0 and want_uploads:
+        open(marker, "w").write(today)
+    log(f"loop {age / 3600:.1f}h old, started a build{' with uploads' if want_uploads else ''}: "
+        f"{'ok' if r.returncode == 0 else r.stderr.strip()[:120]}")
     return time.time()
 
 
