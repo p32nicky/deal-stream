@@ -29,12 +29,23 @@ def stream_key():
     sys.exit("YOUTUBE_STREAM_KEY missing from secrets.env")
 
 
-def latest_asset():
-    """(updated_at, download url) of loop.mp4 in the loop-latest release."""
+def latest_asset(name="loop.mp4"):
+    """(updated_at, download url) of a file in the loop-latest release."""
     req = urllib.request.Request(RELEASE_API, headers={"User-Agent": "deal-stream-laptop"})
     rel = json.load(urllib.request.urlopen(req, timeout=30))
-    a = next(x for x in rel["assets"] if x["name"] == "loop.mp4")
+    a = next(x for x in rel["assets"] if x["name"] == name)
     return a["updated_at"], a["browser_download_url"]
+
+
+def sync_description():
+    """Keep the live broadcast's description on today's numbered list (no-op if already current)."""
+    sys.path.insert(0, HERE)
+    from creators import load_env
+    import set_stream_description
+    load_env()
+    desc = os.path.join(WORK, "stream_description.txt")
+    download(latest_asset("stream_description.txt")[1], desc)
+    log("description: " + set_stream_description.update(open(desc, encoding="utf-8").read()))
 
 
 def download(url, dest):
@@ -55,11 +66,25 @@ def start_ffmpeg(path, key):
         creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
 
+def broadcast_state():
+    """'live', 'ready' (receiving video but stuck on "Preparing stream"), or None."""
+    sys.path.insert(0, HERE)
+    from creators import load_env
+    import set_stream_description
+    load_env()
+    yt = set_stream_description.youtube()
+    states = [b["status"]["lifeCycleStatus"] for st in ("active", "upcoming")
+              for b in yt.liveBroadcasts().list(part="status", broadcastStatus=st,
+                                                broadcastType="all").execute().get("items", [])]
+    return "live" if "live" in states else ("ready" if "ready" in states else None)
+
+
 def main():
     os.makedirs(WORK, exist_ok=True)
     key = stream_key()
     current = os.path.join(WORK, "loop.mp4")
     have, proc, last_check = None, None, 0
+    last_watch, stuck = 0, 0
     log("started")
     while not os.path.exists(os.path.join(HERE, "STOP")):
         if time.time() - last_check > CHECK_EVERY or not os.path.exists(current):
@@ -76,12 +101,27 @@ def main():
                     log(f"new loop {stamp}")
             except Exception as e:  # offline / asleep: keep streaming what we have
                 log(f"check failed: {type(e).__name__}")
+            try:
+                sync_description()
+            except Exception as e:
+                log(f"description failed: {type(e).__name__} {str(e)[:120]}")
         if os.path.exists(current) and (proc is None or proc.poll() is not None):
             if proc is not None:
                 log(f"ffmpeg exited {proc.returncode}, restarting")
                 time.sleep(15)
             proc = start_ffmpeg(current, key)
             log("streaming")
+        # YouTube sometimes sits on "Preparing stream" after a new broadcast starts; a reconnect fixes it.
+        if proc and proc.poll() is None and time.time() - last_watch > 90:
+            last_watch = time.time()
+            try:
+                stuck = stuck + 1 if broadcast_state() == "ready" else 0
+                if stuck >= 2:
+                    log("broadcast stuck on Preparing, reconnecting")
+                    proc.terminate(); proc.wait(15); proc = None; stuck = 0
+                    continue
+            except Exception as e:
+                log(f"watch failed: {type(e).__name__}")
         time.sleep(10)
     if proc:
         proc.terminate()
