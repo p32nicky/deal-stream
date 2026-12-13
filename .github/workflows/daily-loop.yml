@@ -1,10 +1,13 @@
 name: daily-deal-loop
 
-# Every day: pull deals, write narration, render loop.mp4 + per-product clips,
-# publish them as the "loop-latest" release for the stream server to download.
+# Every 3 hours: pull a fresh set of deals, write narration, render loop.mp4 + per-product clips,
+# publish them as the "loop-latest" release for the stream to download.
+# Only the 5:15 AM Pacific build uploads the day's 6 deal videos.
+# GitHub can start scheduled runs hours late; the laptop/server streamer dispatches a build if one is overdue.
 on:
   schedule:
-    - cron: "15 13 * * *"   # 5:15 AM Pacific
+    - cron: "15 13 * * *"   # 5:15 AM Pacific - also uploads videos
+    - cron: "15 1,4,7,10,16,19,22 * * *"   # the other 3-hourly builds (13:15 is the one above)
   workflow_dispatch:
     inputs:
       max:
@@ -19,6 +22,10 @@ on:
 
 permissions:
   contents: write
+
+concurrency:
+  group: deal-loop
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -49,7 +56,7 @@ jobs:
           gh release create loop-latest "$d/loop.mp4" "$d/clips.tgz" "$d/stream_description.txt" "$d/uploads.json" \
             --title "Deal loop $(basename "$d")" --notes "Built $(date -u)" --latest
       - name: Upload top deals as YouTube videos
-        if: github.event_name == 'schedule' || github.event.inputs.uploads != '0'
+        if: github.event.schedule == '15 13 * * *' || (github.event_name == 'workflow_dispatch' && github.event.inputs.uploads != '0')
         working-directory: maker
         env:
           YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}

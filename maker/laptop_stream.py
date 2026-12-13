@@ -14,6 +14,7 @@ RELEASE_API = f"https://api.github.com/repos/{REPO}/releases/tags/loop-latest"
 WORK = os.path.join(os.path.expanduser("~"), "DealStreamLive")
 LOG = os.path.join(WORK, "stream.log")
 CHECK_EVERY = 20 * 60  # look for a new loop every 20 minutes
+STALE_AFTER = 3.5 * 3600  # GitHub's timer runs late; if no new loop for this long, start a build ourselves
 
 
 def log(msg):
@@ -35,6 +36,22 @@ def latest_asset(name="loop.mp4"):
     rel = json.load(urllib.request.urlopen(req, timeout=30))
     a = next(x for x in rel["assets"] if x["name"] == name)
     return a["updated_at"], a["browser_download_url"]
+
+
+def kick_build_if_stale(stamp, last_kick):
+    """Start a no-upload build when the release is overdue. Returns the new last_kick time."""
+    import datetime as dt
+    age = time.time() - dt.datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
+    if age < STALE_AFTER or time.time() - last_kick < 3600:
+        return last_kick
+    gh = shutil.which("gh")
+    if not gh:
+        log("loop is stale but gh CLI not found")
+        return time.time()
+    r = subprocess.run([gh, "workflow", "run", "daily-loop.yml", "-R", REPO, "-f", "max=60", "-f", "uploads=0"],
+                       capture_output=True, text=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    log(f"loop {age / 3600:.1f}h old, started a build: {'ok' if r.returncode == 0 else r.stderr.strip()[:120]}")
+    return time.time()
 
 
 def sync_description():
@@ -84,13 +101,14 @@ def main():
     key = stream_key()
     current = os.path.join(WORK, "loop.mp4")
     have, proc, last_check = None, None, 0
-    last_watch, stuck = 0, 0
+    last_watch, stuck, last_kick = 0, 0, 0
     log("started")
     while not os.path.exists(os.path.join(HERE, "STOP")):
         if time.time() - last_check > CHECK_EVERY or not os.path.exists(current):
             last_check = time.time()
             try:
                 stamp, url = latest_asset()
+                last_kick = kick_build_if_stale(stamp, last_kick)
                 if stamp != have or not os.path.exists(current):
                     nxt = os.path.join(WORK, "next.mp4")
                     download(url, nxt)
