@@ -133,7 +133,10 @@ def main():
         if proc and proc.poll() is None and time.time() - last_watch > 90:
             last_watch = time.time()
             try:
-                stuck = stuck + 1 if broadcast_state() == "ready" else 0
+                state = broadcast_state()
+                stuck = stuck + 1 if state == "ready" else 0
+                if state:  # a new broadcast (after sleep/power-off) gets today's description within minutes
+                    sync_description()
                 if stuck >= 2:
                     log("broadcast stuck on Preparing, reconnecting")
                     proc.terminate(); proc.wait(15); proc = None; stuck = 0
