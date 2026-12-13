@@ -8,6 +8,11 @@ For EACH product below, return an object with:
 - "name": a clean short product name, max 42 characters, no marketing fluff
 - "highlights": exactly 3 short factual highlights from the features, each max 38 characters
 - "line": 2 or 3 spoken sentences, 25 to 45 words, saying what it is, who it suits, and the discount percent.
+- "about": a written paragraph of 90 to 140 words for the video description: what the product is, what it does,
+  the main features and specs from the listing, and who it suits. Third person, factual, no price.
+- "details": 4 to 6 bullet strings, each max 90 characters, covering specific specs from the features
+  (sizes, materials, capacity, compatibility, what is included).
+- "tags": 3 to 5 lowercase search hashtags without the # sign, e.g. "phonestand", single words only.
 
 Strict rules:
 - Use ONLY facts in the title and features. Never invent specs.
@@ -52,10 +57,11 @@ def write(deals, chunk=15):
     out = {}
     for i in range(0, len(deals), chunk):
         part = [{"asin": d["asin"], "title": d["title"], "brand": d["brand"],
-                 "features": [f[:300] for f in d["features"]], "percent_off": d["pct"]}
+                 "features": [f[:400] for f in d["features"]], "percent_off": d["pct"]}
                 for d in deals[i:i + chunk]]
         for row in _gemini(PROMPT + json.dumps(part, ensure_ascii=False)):
-            if any(b in row.get("line", "").lower() for b in BANNED):
+            text = " ".join([row.get("line", ""), row.get("about", ""), *row.get("details", [])]).lower()
+            if any(b in text for b in BANNED):
                 continue  # drop anything that slipped a first-hand claim
             out[row["asin"]] = row
         time.sleep(4)

@@ -26,20 +26,30 @@ BREAK = ("Quick note: " + render.DISCLOSURE + " Links for every deal are in the 
 
 def clip_meta(deal, script, stamp):
     title = f"{script['name']} - {deal['pct']}% off deal"[:95]
-    desc = "\n".join([
+    tags = [t.strip("#").replace(" ", "") for t in script.get("tags", [])][:5]
+    price = f"{deal['price']}" + (f" (list {deal['list_price']}, {deal['pct']}% off)" if deal.get("list_price") else "")
+    desc = "\n".join(x for x in [
         f"Deal link: {deal['url']}",
         "",
-        script["line"],
+        script.get("about") or script["line"],
         "",
-        *[f"- {h}" for h in script["highlights"]],
+        "Key details:",
+        *[f"- {h}" for h in (script.get("details") or script["highlights"])],
         "",
-        f"Price when checked ({stamp}): {deal['price']}" + (f", list {deal['list_price']}" if deal.get("list_price") else ""),
+        f"Price when checked ({stamp}): {price}",
+        f"Deal: {deal['badge']}" if deal.get("badge") else None,
         "Prices and availability change. Check Amazon for the current price.",
         "",
+        f"Brand: {deal['brand']}" if deal.get("brand") else None,
+        f"Full product name: {deal['title']}",
+        "",
         render.DISCLOSURE,
-        "#ad #amazondeals",
-    ])
-    return {"asin": deal["asin"], "title": title, "description": desc, "url": deal["url"], "pct": deal["pct"]}
+        "This video shows listing details only; it is not a hands-on review.",
+        "",
+        " ".join(["#ad", "#amazondeals", *[f"#{t}" for t in tags]]),
+    ] if x is not None)[:4900]
+    return {"asin": deal["asin"], "title": title, "description": desc, "url": deal["url"],
+            "pct": deal["pct"], "name": script["name"]}
 
 
 def main():
@@ -101,7 +111,12 @@ def main():
     json.dump(metas, open(os.path.join(out, "uploads.json"), "w"), indent=1)
     lines = ["Nonstop Amazon deals, refreshed daily. " + render.DISCLOSURE,
              f"Prices checked {stamp} and can change. Check Amazon for current prices.", ""]
-    lines += [f"{m['title']}: {m['url']}" for m in metas]
+    # YouTube caps descriptions at 5000 chars: short tagged links, biggest discounts first, stop before the cap.
+    for m in metas:
+        row = f"{m['name']} ({m['pct']}% off): https://www.amazon.com/dp/{m['asin']}?tag={TAG}"
+        if sum(len(x) + 1 for x in lines) + len(row) > 4800:
+            break
+        lines.append(row)
     open(os.path.join(out, "stream_description.txt"), "w", encoding="utf-8").write("\n".join(lines))
     print("LOOP", os.path.join(out, "loop.mp4"), f"{render.duration(os.path.join(out, 'loop.mp4')) / 60:.1f} min")
 

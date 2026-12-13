@@ -40,7 +40,7 @@ def parse(item):
         "url": item["detailPageURL"],
         "title": _first(item, "itemInfo", "title", "displayValue") or "",
         "brand": _first(item, "itemInfo", "byLineInfo", "brand", "displayValue") or "",
-        "features": (_first(item, "itemInfo", "features", "displayValues") or [])[:5],
+        "features": (_first(item, "itemInfo", "features", "displayValues") or [])[:8],
         "price": _first(lst, "price", "money", "displayAmount"),
         "list_price": _first(lst, "price", "savingBasis", "money", "displayAmount"),
         "pct": int(pct),
