@@ -5,7 +5,7 @@ its last video post is at least GAP_MIN old: about one an hour per subreddit, ne
 No state file: YouTube says what exists, each subreddit says what's already posted there.
 Newest first; videos older than MAX_DAYS are never posted because their prices are stale.
 """
-import datetime as dt, os, time
+import datetime as dt, os, re, time
 import praw
 import set_stream_description
 
@@ -18,8 +18,17 @@ COMMENT = (f"More deal videos on our YouTube channel: {CHANNEL}\n\n"
            "as an Amazon Associate I earn from qualifying purchases. Prices can change.")
 
 
+def comment_for(title, description):
+    """Links in a Short's YouTube description aren't clickable, so its Reddit comment carries the product link."""
+    asin = re.search(r"/dp/([A-Z0-9]{10})", description)
+    if "(Short)" not in title or not asin:
+        return COMMENT
+    link = f"Amazon link: https://www.amazon.com/dp/{asin[1]}?tag=nicdav09-20"
+    return link + "\n\n" + COMMENT.replace("The Amazon link is in the video description. ", "")
+
+
 def candidates(yt):
-    """Public deal videos and Shorts from the stream, newest first: [(id, title)]."""
+    """Public deal videos and Shorts from the stream, newest first: [(id, title, comment)]."""
     ch = yt.channels().list(part="contentDetails", mine=True).execute()["items"][0]
     items = yt.playlistItems().list(part="contentDetails", maxResults=50,
                                     playlistId=ch["contentDetails"]["relatedPlaylists"]["uploads"]).execute()["items"]
@@ -32,7 +41,7 @@ def candidates(yt):
         title = s["title"].replace("% off #shorts", "% off deal (Short)")
         if (v["status"]["privacyStatus"] == "public" and "liveStreamingDetails" not in v
                 and s["publishedAt"] >= cutoff and "% off deal" in title and "tag=nicdav09-20" in s["description"]):
-            out.append((v["id"], title))
+            out.append((v["id"], title, comment_for(title, s["description"])))
     return out
 
 
@@ -67,7 +76,7 @@ def main():
 
 
 def post_one(sub, todo):
-    for vid, title in todo:
+    for vid, title, comment in todo:
         try:
             s = sub.submit(title=title[:300], url=f"https://www.youtube.com/watch?v={vid}", resubmit=False)
         except praw.exceptions.RedditAPIException as e:
@@ -76,7 +85,7 @@ def post_one(sub, todo):
             raise
         print(f"REDDIT https://www.reddit.com{s.permalink} {title}")
         try:
-            s.reply(COMMENT)
+            s.reply(comment)
         except Exception as e:
             print("comment failed", type(e).__name__, str(e)[:200])
         return True

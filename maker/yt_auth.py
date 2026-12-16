@@ -7,7 +7,8 @@ import os
 from google_auth_oauthlib.flow import InstalledAppFlow
 from creators import load_env
 
-SCOPES = ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube"]  # youtube = edit live stream description
+SCOPES = ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube",  # edit live stream description
+          "https://www.googleapis.com/auth/youtube.force-ssl"]  # comment on our Shorts
 PATH = os.path.expanduser("~/secrets.env")
 
 load_env()

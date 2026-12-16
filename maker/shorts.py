@@ -98,6 +98,12 @@ def make(meta, work, out):
     return out
 
 
+def comment(meta):
+    """YouTube shows this link as plain text (links in Shorts comments aren't clickable), so keep it short."""
+    return (f"Amazon link: https://www.amazon.com/dp/{meta['asin']}?tag=nicdav09-20\n\n"
+            f"#ad {render.DISCLOSURE} Price can change.")
+
+
 def body(meta, video_id, privacy):
     title = f"{meta['script']['name']} - {meta['pct']}% off #shorts"[:95]
     desc = "\n".join([

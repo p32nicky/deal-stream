@@ -38,6 +38,15 @@ def post_short(api, meta, video_id, folder, privacy):
         print(f"SHORT https://youtube.com/shorts/{r['id']} [{r['status']['privacyStatus']}] {r['snippet']['title']}")
     except Exception as e:
         print("short failed", meta["asin"], type(e).__name__, str(e)[:300])
+        return
+    if r["status"]["privacyStatus"] == "private":  # YouTube doesn't allow comments on private videos
+        return
+    try:  # needs the youtube.force-ssl scope (maker/yt_auth.py)
+        api.commentThreads().insert(part="snippet", body={"snippet": {"videoId": r["id"], "topLevelComment": {
+            "snippet": {"textOriginal": shorts.comment(meta)}}}}).execute()
+        print("COMMENT added to", r["id"])
+    except Exception as e:
+        print("comment failed", r["id"], type(e).__name__, str(e)[:300])
 
 
 def main():

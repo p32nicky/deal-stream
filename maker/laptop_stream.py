@@ -71,6 +71,18 @@ def kick_build_if_stale(stamp, last_kick):
     return time.time()
 
 
+def kick_reddit():
+    """GitHub's timer for reddit-post.yml often never fires, so start it from here too. The job itself
+    posts only if a subreddit's last video post is 50+ minutes old, so extra runs do nothing."""
+    gh = shutil.which("gh")
+    if not gh:
+        return
+    r = subprocess.run([gh, "workflow", "run", "reddit-post.yml", "-R", REPO], capture_output=True, text=True,
+                       timeout=60, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if r.returncode:
+        log("reddit kick failed: " + r.stderr.strip()[:120])
+
+
 def sync_description():
     """Keep the live broadcast's description on today's numbered list (no-op if already current)."""
     sys.path.insert(0, HERE)
@@ -160,6 +172,10 @@ def main():
                     log(f"new loop {stamp}")
             except Exception as e:  # offline / asleep: keep streaming what we have
                 log(f"check failed: {type(e).__name__}")
+            try:
+                kick_reddit()
+            except Exception as e:
+                log(f"reddit kick failed: {type(e).__name__}")
             try:
                 sync_description()
             except Exception as e:
