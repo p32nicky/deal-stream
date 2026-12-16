@@ -1,4 +1,4 @@
-"""Post each uploaded deal video to r/AmazonDealsHome (our own subreddit), channel links in the first comment.
+"""Post each uploaded deal video and Short to r/AmazonDealsHome (our own subreddit), channel links in the first comment.
 
 Called by upload.py after the day's uploads. By hand: python reddit_post.py VIDEO_ID "Title"
 Env: REDDIT_CLIENT_ID, REDDIT_CLIENT_SECRET, REDDIT_USERNAME, REDDIT_PASSWORD. Without them it does nothing.
@@ -27,7 +27,8 @@ def post(videos):
         import praw
         r = praw.Reddit(client_id=os.environ[KEYS[0]], client_secret=os.environ[KEYS[1]],
                         username=os.environ[KEYS[2]], password=os.environ[KEYS[3]],
-                        user_agent="deal-stream-poster/1.0", check_for_updates=False)
+                        user_agent="deal-stream-poster/1.0", check_for_updates=False,
+                        ratelimit_seconds=600)  # if Reddit says slow down, wait and retry
         sub = r.subreddit(SUB)
     except Exception as e:
         print("reddit login failed", type(e).__name__)

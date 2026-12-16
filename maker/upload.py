@@ -37,6 +37,7 @@ def post_short(api, meta, video_id, folder, privacy):
                                 body=shorts.body(meta, video_id, privacy),
                                 media_body=MediaFileUpload(path, mimetype="video/mp4", resumable=True)).execute()
         print(f"SHORT https://youtube.com/shorts/{r['id']} [{r['status']['privacyStatus']}] {r['snippet']['title']}")
+        return r["id"]
     except Exception as e:
         print("short failed", meta["asin"], type(e).__name__, str(e)[:300])
 
@@ -87,9 +88,11 @@ def main():
         json.dump(state, open(STATE, "w"), indent=1, sort_keys=True)
         done += 1
         print(f"UPLOADED https://youtu.be/{r['id']} [{r['status']['privacyStatus']}] {m['title']}")
-        post_short(api, m, r["id"], a.dir, privacy)
+        short_id = post_short(api, m, r["id"], a.dir, privacy)
         if r["status"]["privacyStatus"] == "public":
             posted.append((r["id"], m["title"]))
+            if short_id:
+                posted.append((short_id, m["title"] + " (Short)"))
     json.dump(state, open(STATE, "w"), indent=1, sort_keys=True)
     print(f"{done} uploaded")
     reddit_post.post(posted)
