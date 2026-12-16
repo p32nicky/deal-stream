@@ -54,6 +54,13 @@ def kick_build_if_stale(stamp, last_kick):
     if not gh:
         log("loop is stale but gh CLI not found")
         return time.time()
+    # GitHub keeps only the newest waiting run, so a second dispatch would cancel a queued upload run.
+    q = subprocess.run([gh, "run", "list", "-R", REPO, "-w", "daily-loop.yml", "-L", "10", "--json", "status",
+                        "-q", '[.[]|select(.status!="completed")]|length'],
+                       capture_output=True, text=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    if q.returncode != 0 or q.stdout.strip() != "0":
+        log("build wanted, but one is already running or GitHub is unreachable; will recheck")
+        return last_kick
     r = subprocess.run([gh, "workflow", "run", "daily-loop.yml", "-R", REPO, "-f", "max=60",
                         "-f", f"uploads={5 if want_uploads else 0}"],
                        capture_output=True, text=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
