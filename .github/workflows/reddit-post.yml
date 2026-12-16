@@ -1,10 +1,10 @@
 name: reddit-post-one
 
-# Posts at most one video or Short to r/AmazonDealsHome per run, at least 50 minutes after the last one.
-# Runs twice an hour because GitHub often starts timers late or skips them; the script enforces the gap.
+# Posts at most one video or Short per run, to r/AmazonDealsHome or r/AmazonHomeDealz, at least 50 minutes
+# after that subreddit's last one. Runs four times an hour because GitHub often starts timers late or skips them; the script enforces the gap.
 on:
   schedule:
-    - cron: "7,37 * * * *"
+    - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
 
 permissions:

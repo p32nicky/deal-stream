@@ -1,14 +1,15 @@
-"""Post one deal video or Short to r/AmazonDealsHome (our own subreddit), channel links in the first comment.
+"""Post one deal video or Short to one of our subreddits, channel links in the first comment.
 
-Run often by reddit-post.yml. Each run posts at most one, and only if the last one is at least GAP_MIN old,
-so posts stay about an hour apart. No state file: YouTube says what exists, the subreddit says what's posted.
+Run often by reddit-post.yml. Each run posts at most one, to the subreddit that has waited longest, and only if
+its last video post is at least GAP_MIN old: about one an hour per subreddit, never both at once.
+No state file: YouTube says what exists, each subreddit says what's already posted there.
 Newest first; videos older than MAX_DAYS are never posted because their prices are stale.
 """
 import datetime as dt, os, time
 import praw
 import set_stream_description
 
-SUB = "AmazonDealsHome"
+SUBS = ("AmazonDealsHome", "AmazonHomeDealz")
 CHANNEL = "https://www.youtube.com/channel/UCQ0dYePkCk06lx1P_N2DIew"
 GAP_MIN, MAX_DAYS = 50, 7
 COMMENT = (f"More deal videos on our YouTube channel: {CHANNEL}\n\n"
@@ -39,15 +40,33 @@ def main():
     r = praw.Reddit(client_id=os.environ["REDDIT_CLIENT_ID"], client_secret=os.environ["REDDIT_CLIENT_SECRET"],
                     username=os.environ["REDDIT_USERNAME"], password=os.environ["REDDIT_PASSWORD"],
                     user_agent="deal-stream-poster/1.0", check_for_updates=False, ratelimit_seconds=600)
-    sub = r.subreddit(SUB)
-    ours = [p for p in sub.new(limit=300) if "youtu" in p.url]
-    age = (time.time() - max((p.created_utc for p in ours), default=0)) / 60
-    if age < GAP_MIN:
-        print(f"last video post was {age:.0f} min ago; waiting")
+    queue = []
+    for name in SUBS:
+        sub = r.subreddit(name)
+        try:
+            ours = [p for p in sub.new(limit=300) if "youtu" in p.url]
+        except Exception as e:  # one broken subreddit must not stop the other
+            print(f"r/{name}: can't read, {type(e).__name__}")
+            continue
+        last = max((p.created_utc for p in ours), default=0)
+        if time.time() - last < GAP_MIN * 60:
+            print(f"r/{name}: last video post was {(time.time() - last) / 60:.0f} min ago; waiting")
+        else:
+            queue.append((last, name, sub, " ".join(p.url for p in ours)))
+    if not queue:
         return
-    seen = " ".join(p.url for p in ours)
-    todo = [c for c in candidates(set_stream_description.youtube()) if c[0] not in seen]
-    print(f"{len(todo)} waiting")
+    videos = candidates(set_stream_description.youtube())
+    for _, name, sub, seen in sorted(queue, key=lambda q: q[0]):
+        todo = [c for c in videos if c[0] not in seen]
+        print(f"r/{name}: {len(todo)} waiting")
+        try:
+            if post_one(sub, todo):
+                return
+        except Exception as e:
+            print(f"r/{name}: post failed, {type(e).__name__} {str(e)[:200]}")
+
+
+def post_one(sub, todo):
     for vid, title in todo:
         try:
             s = sub.submit(title=title[:300], url=f"https://www.youtube.com/watch?v={vid}", resubmit=False)
@@ -56,8 +75,12 @@ def main():
                 continue
             raise
         print(f"REDDIT https://www.reddit.com{s.permalink} {title}")
-        s.reply(COMMENT)
-        return
+        try:
+            s.reply(COMMENT)
+        except Exception as e:
+            print("comment failed", type(e).__name__, str(e)[:200])
+        return True
+    return False
 
 
 if __name__ == "__main__":
