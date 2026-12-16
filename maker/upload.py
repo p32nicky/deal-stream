@@ -11,6 +11,7 @@ from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
 from googleapiclient.http import MediaFileUpload
 from creators import load_env
+import reddit_post
 import shorts
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -63,6 +64,7 @@ def main():
     api = yt()
     privacy = os.environ.get("YT_PRIVACY", "public")
     done = 0
+    posted = []
     for m in todo:
         body = {
             "snippet": {"title": m["title"], "description": m["description"], "categoryId": "26",
@@ -86,8 +88,11 @@ def main():
         done += 1
         print(f"UPLOADED https://youtu.be/{r['id']} [{r['status']['privacyStatus']}] {m['title']}")
         post_short(api, m, r["id"], a.dir, privacy)
+        if r["status"]["privacyStatus"] == "public":
+            posted.append((r["id"], m["title"]))
     json.dump(state, open(STATE, "w"), indent=1, sort_keys=True)
     print(f"{done} uploaded")
+    reddit_post.post(posted)
     if done == 0:
         sys.exit(1)
 

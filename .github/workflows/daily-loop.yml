@@ -62,9 +62,13 @@ jobs:
           YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
           YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
           YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+          REDDIT_CLIENT_ID: ${{ secrets.REDDIT_CLIENT_ID }}
+          REDDIT_CLIENT_SECRET: ${{ secrets.REDDIT_CLIENT_SECRET }}
+          REDDIT_USERNAME: ${{ secrets.REDDIT_USERNAME }}
+          REDDIT_PASSWORD: ${{ secrets.REDDIT_PASSWORD }}
           YT_PRIVACY: ${{ github.event.inputs.privacy || 'public' }}
         run: |
-          pip install -q google-api-python-client google-auth
+          pip install -q google-api-python-client google-auth praw
           python upload.py --dir "$(ls -d out/*/ | tail -1)" --n "${{ github.event.inputs.uploads || '5' }}" || true
           git config user.name "deal-stream-bot"
           git config user.email "deal-stream-bot@users.noreply.github.com"
