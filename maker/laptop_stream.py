@@ -188,7 +188,8 @@ def main():
                 if stuck >= 2:
                     log("broadcast stuck on Preparing, reconnecting")
                     stop(proc); proc = None
-                    time.sleep(25)  # YouTube only auto-starts a broadcast if it sees the video stop first; stuck = 0
+                    time.sleep(25)  # YouTube only auto-starts a broadcast if it sees the video stop first
+                    stuck = 0
                     continue
             except Exception as e:
                 log(f"watch failed: {type(e).__name__}")
