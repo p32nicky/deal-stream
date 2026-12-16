@@ -1,7 +1,8 @@
-"""Upload today's top product clips as standalone YouTube videos.
+"""Upload today's top product clips as standalone YouTube videos, plus a vertical Short of each.
 
 Reads out/<date>/uploads.json + clips/, skips ASINs listed in uploaded.json (uploaded in the last 30 days),
-uploads up to --n (default 6: YouTube's free API quota allows about 6 uploads a day).
+uploads up to --n a day. YouTube's API allows 100 uploads a day, separate from the 10,000 general units
+(checked 2026-12-15); the cap here is only to avoid looking like spam.
 Env: YOUTUBE_CLIENT_ID, YOUTUBE_CLIENT_SECRET, YOUTUBE_REFRESH_TOKEN. YT_PRIVACY (default public).
 """
 import argparse, datetime as dt, json, os, sys
@@ -10,6 +11,7 @@ from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError
 from googleapiclient.http import MediaFileUpload
 from creators import load_env
+import shorts
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATE = os.path.join(HERE, "uploaded.json")
@@ -22,6 +24,20 @@ def yt():
                     client_id=os.environ["YOUTUBE_CLIENT_ID"], client_secret=os.environ["YOUTUBE_CLIENT_SECRET"],
                     token_uri="https://oauth2.googleapis.com/token")
     return build("youtube", "v3", credentials=c, cache_discovery=False)
+
+
+def post_short(api, meta, video_id, folder, privacy):
+    """A failed Short must never affect the regular uploads."""
+    try:
+        work = os.path.join(folder, "work")
+        os.makedirs(work, exist_ok=True)
+        path = shorts.make(meta, work, os.path.join(work, meta["asin"] + "-short.mp4"))
+        r = api.videos().insert(part="snippet,status,paidProductPlacementDetails",
+                                body=shorts.body(meta, video_id, privacy),
+                                media_body=MediaFileUpload(path, mimetype="video/mp4", resumable=True)).execute()
+        print(f"SHORT https://youtube.com/shorts/{r['id']} [{r['status']['privacyStatus']}] {r['snippet']['title']}")
+    except Exception as e:
+        print("short failed", meta["asin"], type(e).__name__, str(e)[:300])
 
 
 def main():
@@ -66,8 +82,10 @@ def main():
             print("upload failed", m["asin"], e)
             continue
         state[m["asin"]] = dt.date.today().isoformat()
+        json.dump(state, open(STATE, "w"), indent=1, sort_keys=True)
         done += 1
         print(f"UPLOADED https://youtu.be/{r['id']} [{r['status']['privacyStatus']}] {m['title']}")
+        post_short(api, m, r["id"], a.dir, privacy)
     json.dump(state, open(STATE, "w"), indent=1, sort_keys=True)
     print(f"{done} uploaded")
     if done == 0:

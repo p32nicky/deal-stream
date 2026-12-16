@@ -49,7 +49,8 @@ def clip_meta(deal, script, stamp):
         " ".join(["#ad", "#amazondeals", *[f"#{t}" for t in tags]]),
     ] if x is not None)[:4900]
     return {"asin": deal["asin"], "title": title, "description": desc, "url": deal["url"],
-            "pct": deal["pct"], "name": script["name"]}
+            "pct": deal["pct"], "name": script["name"],
+            "deal": deal, "script": script, "stamp": stamp}  # the last three let upload.py render the Short
 
 
 def main():

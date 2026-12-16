@@ -180,13 +180,15 @@ def main():
                     log(f"no broadcast, created https://youtu.be/{vid}; reconnecting")
                     last_create, missing = time.time(), 0
                     stop(proc); proc = None
+                    time.sleep(25)  # YouTube only auto-starts a broadcast if it sees the video stop first
                     continue
                 if state == "live" and not seen_live:  # new broadcast (after sleep/power-off): set description now
                     sync_description()
                 seen_live = state == "live"
                 if stuck >= 2:
                     log("broadcast stuck on Preparing, reconnecting")
-                    stop(proc); proc = None; stuck = 0
+                    stop(proc); proc = None
+                    time.sleep(25)  # YouTube only auto-starts a broadcast if it sees the video stop first; stuck = 0
                     continue
             except Exception as e:
                 log(f"watch failed: {type(e).__name__}")

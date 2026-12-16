@@ -2,7 +2,7 @@ name: daily-deal-loop
 
 # Every 3 hours: pull a fresh set of deals, write narration, render loop.mp4 + per-product clips,
 # publish them as the "loop-latest" release for the stream to download.
-# Only the 5:15 AM Pacific build uploads the day's 5 deal videos.
+# Only the 5:15 AM Pacific build uploads the day's 5 deal videos, each with a vertical Short.
 # GitHub can start scheduled runs hours late; the laptop/server streamer dispatches a build if one is overdue.
 on:
   schedule:
@@ -14,7 +14,7 @@ on:
         description: "Max products"
         default: "60"
       uploads:
-        description: "How many clips to upload (0 = none). 5/day keeps YouTube quota free for the stream."
+        description: "Daily cap on videos uploaded, each with a matching Short (0 = none)"
         default: "5"
       privacy:
         description: "public, unlisted or private"
@@ -69,4 +69,4 @@ jobs:
           git config user.name "deal-stream-bot"
           git config user.email "deal-stream-bot@users.noreply.github.com"
           git add uploaded.json
-          git commit -m "Record uploaded deals" && git push || echo "nothing to record"
+          git commit -m "Record uploaded deals" && git pull -q --rebase && git push || echo "nothing to record"
