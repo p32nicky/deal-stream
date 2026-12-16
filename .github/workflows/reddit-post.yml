@@ -1,35 +1,36 @@
 name: reddit-post-one
 
-# Manual: post one already-uploaded YouTube video to r/AmazonDealsHome. Daily posts happen in daily-loop.yml.
+# Posts at most one video or Short to r/AmazonDealsHome per run, at least 50 minutes after the last one.
+# Runs twice an hour because GitHub often starts timers late or skips them; the script enforces the gap.
 on:
+  schedule:
+    - cron: "7,37 * * * *"
   workflow_dispatch:
-    inputs:
-      video_id:
-        description: "YouTube video id"
-        required: true
-      title:
-        description: "Post title"
-        required: true
 
 permissions:
   contents: read
 
+concurrency:
+  group: reddit-post
+  cancel-in-progress: false
+
 jobs:
   post:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -q praw
+      - run: pip install -q praw google-api-python-client google-auth
       - working-directory: maker
         env:
           REDDIT_CLIENT_ID: ${{ secrets.REDDIT_CLIENT_ID }}
           REDDIT_CLIENT_SECRET: ${{ secrets.REDDIT_CLIENT_SECRET }}
           REDDIT_USERNAME: ${{ secrets.REDDIT_USERNAME }}
           REDDIT_PASSWORD: ${{ secrets.REDDIT_PASSWORD }}
-          VIDEO_ID: ${{ github.event.inputs.video_id }}
-          TITLE: ${{ github.event.inputs.title }}
-        run: python reddit_post.py "$VIDEO_ID" "$TITLE"
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          YOUTUBE_REFRESH_TOKEN: ${{ secrets.YOUTUBE_REFRESH_TOKEN }}
+        run: python reddit_post.py

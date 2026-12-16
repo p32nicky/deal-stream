@@ -1,52 +1,64 @@
-"""Post each uploaded deal video and Short to r/AmazonDealsHome (our own subreddit), channel links in the first comment.
+"""Post one deal video or Short to r/AmazonDealsHome (our own subreddit), channel links in the first comment.
 
-Called by upload.py after the day's uploads. By hand: python reddit_post.py VIDEO_ID "Title"
-Env: REDDIT_CLIENT_ID, REDDIT_CLIENT_SECRET, REDDIT_USERNAME, REDDIT_PASSWORD. Without them it does nothing.
+Run often by reddit-post.yml. Each run posts at most one, and only if the last one is at least GAP_MIN old,
+so posts stay about an hour apart. No state file: YouTube says what exists, the subreddit says what's posted.
+Newest first; videos older than MAX_DAYS are never posted because their prices are stale.
 """
-import os, sys, time
+import datetime as dt, os, time
+import praw
+import set_stream_description
 
 SUB = "AmazonDealsHome"
 CHANNEL = "https://www.youtube.com/channel/UCQ0dYePkCk06lx1P_N2DIew"
-GAP = 60  # seconds between posts, to stay clear of Reddit's rate limit
+GAP_MIN, MAX_DAYS = 50, 7
 COMMENT = (f"More deal videos on our YouTube channel: {CHANNEL}\n\n"
            f"Live deal stream: {CHANNEL}/live\n\n"
            "The Amazon link is in the video description. #ad: this is our channel, and "
            "as an Amazon Associate I earn from qualifying purchases. Prices can change.")
-KEYS = ("REDDIT_CLIENT_ID", "REDDIT_CLIENT_SECRET", "REDDIT_USERNAME", "REDDIT_PASSWORD")
 
 
-def post(videos):
-    """videos: [(video_id, title)]. Returns how many were posted; never raises, so uploads are unaffected."""
-    if not videos:
-        return 0
-    if not all(os.environ.get(k) for k in KEYS):
-        print("reddit: no credentials, skipping")
-        return 0
-    done = 0
-    try:
-        import praw
-        r = praw.Reddit(client_id=os.environ[KEYS[0]], client_secret=os.environ[KEYS[1]],
-                        username=os.environ[KEYS[2]], password=os.environ[KEYS[3]],
-                        user_agent="deal-stream-poster/1.0", check_for_updates=False,
-                        ratelimit_seconds=600)  # if Reddit says slow down, wait and retry
-        sub = r.subreddit(SUB)
-    except Exception as e:
-        print("reddit login failed", type(e).__name__)
-        return 0
-    for i, (vid, title) in enumerate(videos):
-        if i:
-            time.sleep(GAP)
+def candidates(yt):
+    """Public deal videos and Shorts from the stream, newest first: [(id, title)]."""
+    ch = yt.channels().list(part="contentDetails", mine=True).execute()["items"][0]
+    items = yt.playlistItems().list(part="contentDetails", maxResults=50,
+                                    playlistId=ch["contentDetails"]["relatedPlaylists"]["uploads"]).execute()["items"]
+    ids = ",".join(i["contentDetails"]["videoId"] for i in items)
+    vids = yt.videos().list(part="snippet,status,liveStreamingDetails", id=ids).execute()["items"]
+    cutoff = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=MAX_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    out = []
+    for v in sorted(vids, key=lambda v: v["snippet"]["publishedAt"], reverse=True):
+        s = v["snippet"]
+        title = s["title"].replace("% off #shorts", "% off deal (Short)")
+        if (v["status"]["privacyStatus"] == "public" and "liveStreamingDetails" not in v
+                and s["publishedAt"] >= cutoff and "% off deal" in title and "tag=nicdav09-20" in s["description"]):
+            out.append((v["id"], title))
+    return out
+
+
+def main():
+    r = praw.Reddit(client_id=os.environ["REDDIT_CLIENT_ID"], client_secret=os.environ["REDDIT_CLIENT_SECRET"],
+                    username=os.environ["REDDIT_USERNAME"], password=os.environ["REDDIT_PASSWORD"],
+                    user_agent="deal-stream-poster/1.0", check_for_updates=False, ratelimit_seconds=600)
+    sub = r.subreddit(SUB)
+    ours = [p for p in sub.new(limit=300) if "youtu" in p.url]
+    age = (time.time() - max((p.created_utc for p in ours), default=0)) / 60
+    if age < GAP_MIN:
+        print(f"last video post was {age:.0f} min ago; waiting")
+        return
+    seen = " ".join(p.url for p in ours)
+    todo = [c for c in candidates(set_stream_description.youtube()) if c[0] not in seen]
+    print(f"{len(todo)} waiting")
+    for vid, title in todo:
         try:
-            # resubmit=False: Reddit itself refuses a video that was already posted here
             s = sub.submit(title=title[:300], url=f"https://www.youtube.com/watch?v={vid}", resubmit=False)
-            done += 1
-            print(f"REDDIT https://www.reddit.com{s.permalink}")
-            s.reply(COMMENT)
-        except Exception as e:
-            print("reddit failed", vid, type(e).__name__, str(e)[:200])
-    print(f"{done} of {len(videos)} posted to r/{SUB}")
-    return done
+        except praw.exceptions.RedditAPIException as e:
+            if "ALREADY_SUB" in str(e):  # posted before but since deleted: try the next one
+                continue
+            raise
+        print(f"REDDIT https://www.reddit.com{s.permalink} {title}")
+        s.reply(COMMENT)
+        return
 
 
 if __name__ == "__main__":
-    sys.exit(0 if post([(sys.argv[1], sys.argv[2])]) else 1)
+    main()
