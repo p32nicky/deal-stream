@@ -29,7 +29,8 @@ def age_hours(stamp):
 def kick_build(idx):
     """One build a day. The marker stops a failing build from being restarted all day long."""
     marker = os.path.join(WORK, "build_kick.txt")
-    if age_hours(idx["updated"]) < 22 or time.localtime().tm_hour < 1:
+    built = dt.datetime.fromisoformat(idx["updated"]).astimezone().date()
+    if built == dt.date.today() or time.localtime().tm_hour < 1:      # after Gemini's free allowance resets at midnight
         return
     if os.path.exists(marker) and open(marker).read().strip() == time.strftime("%Y-%m-%d"):
         return

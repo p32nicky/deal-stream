@@ -6,6 +6,8 @@ usage: python build.py --new 8 --uploads 5
 """
 import argparse, datetime as dt, json, os, shutil, subprocess, sys, traceback
 
+from zoneinfo import ZoneInfo
+
 import pick, tour
 from creators import load_env
 
@@ -13,7 +15,10 @@ REPO, TAG = "p32nicky/deal-stream", "tours-library"
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "out")
 KEEP = 24                     # about two hours; with 8 new a day every price on air is at most ~3 days old
-today = dt.datetime.now(dt.timezone.utc).date().isoformat
+
+
+def today():
+    return dt.datetime.now(ZoneInfo("America/Los_Angeles")).date().isoformat()
 
 
 def gh(*a, check=True):
@@ -60,7 +65,7 @@ def save(idx):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--new", type=int, default=8)
+    ap.add_argument("--new", type=int, default=8, help="daily cap on new tours")
     ap.add_argument("--uploads", type=int, default=5, help="daily cap on videos posted")
     a = ap.parse_args()
     load_env()
@@ -70,6 +75,7 @@ def main():
     cutoff = (dt.date.today() - dt.timedelta(days=60)).isoformat()
     used = {c for c, h in hist.items() if h["added"] >= cutoff} | {t["code"] for t in tours}
     recent = list(dict.fromkeys(h["pick_city"] for h in sorted(hist.values(), key=lambda h: h["at"])))  # oldest first
+    a.new = max(0, a.new - sum(h["added"] == today() for h in hist.values()))   # --new is a daily cap
     made = 0
     for city, code in (pick.pick(a.new + 2, used, recent) if a.new else []):   # two spares in case a script fails
         if made >= a.new:

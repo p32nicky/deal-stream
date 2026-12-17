@@ -15,7 +15,8 @@ from render import ACCENT, MUTED, WHITE, font, wrap
 render.FONT_DIRS = ["C:/Windows/Fonts", "/usr/share/fonts/truetype/liberation", "/usr/share/fonts/truetype/dejavu"]
 
 # Free tier is about 20 requests a day per model. These are not the models the Amazon stream uses.
-MODELS = ["gemini-3.6-flash", "gemini-3-flash-preview", "gemini-3.1-flash-lite"]
+# No lite model on purpose: it writes badly and misses wrong facts. Out of allowance = fewer tours that day.
+MODELS = ["gemini-3.6-flash", "gemini-3-flash-preview"]
 SPENT = set()                              # models whose free allowance is used up today
 W, H, FPS = 1280, 720, 30
 PID = "P00195940"
@@ -25,7 +26,8 @@ SIGNOFF = ("To see today's price and dates, scan the code on screen or use the l
 PW, PH, PX, PY = 780, 520, 36, 96          # photo box (sources are 720x480, so barely enlarged)
 TX, TW = 848, 396                          # text column
 PHOTO_SECS, FADE = 11.0, 0.7
-BANNED = ("i tried", "i went", "i took", "we took", "we went", "my experience", "i love", "i visited", "i recommend")
+BANNED = ("i tried", "i went", "i took", "we took", "we went", "my experience", "i love", "i visited", "i recommend",
+          "we look forward", "we recommend", "we offer", "we provide", "our tour", "our guide", "our coach", "join us", "welcome to our")
 
 PROMPT = """You write the narration for a travel video about ONE tour sold on Viator. The attached images are the
 listing's photos, numbered from 0 in the order attached. Return one JSON object:
@@ -40,12 +42,15 @@ listing's photos, numbered from 0 in the order attached. Return one JSON object:
    "photos": photo numbers that truly show what is being talked about, best first, 3 to 6 of them} ]}
 
 Order: intro, one segment per itinerary stop in listing order, included, know, booking.
-TOTAL spoken length must be 820 to 900 words: about {main} words for each main stop, 70 for each pass-by stop,
+TOTAL spoken length must be 960 to 1060 words (the fact check will trim some): about {main} words for each main stop, 70 for each pass-by stop,
 90 for the intro, and 90 each for included, know and booking.
 
 Rules:
 - Use ONLY facts in the listing. Never add facts from memory. Never invent.
+- You are not the tour operator: never "we", "our guide" or "join us".
 - Never claim to have taken the tour. Talk to the viewer: "you", "your guide".
+- Every sentence must carry a concrete detail from the listing: what is there, its history, its size, how long you get, what
+  the guide explains. No filler such as "marvel at the beauty" or "soak up the atmosphere", no repeating yourself.
 - Use your own sentences, but keep plain words and real names. Call things what they are: Colosseum, Stadium of Domitian,
   Temple of Saturn. Never swap in odd synonyms ("elongated track", "reimbursement", "lampstand").
 - Sound like a well-read friend talking: short sentences mixed with longer ones, contractions, one idea at a time, a
@@ -75,6 +80,9 @@ Mark ok false when ANY part of the sentence goes beyond the listing:
 - anything hinting at skipping lines when skip_the_line is false, or any money amount
 - empty hype such as legendary, vibrant, iconic, breathtaking, hidden gem
 - wording lifted from the listing for more than ten words in a row
+Paraphrase and a lively tone are fine: leave an accurate sentence alone, word for word. Fix the wrong part only and keep
+every correct detail around it; a fix must not be blander or shorter than it has to be. Never repeat what a neighbouring
+sentence already says; return "" in "fixed" when the sentence should simply go.
 "fixed" keeps the plain, friendly voice, about the same length, uses contractions and real names, and says only what the
 listing supports. Sentences that only guide the listener ("Keep a few details in mind.") are ok with evidence "".
 
@@ -184,28 +192,6 @@ def hard(text, listing):
         return "hints at skipping the line, which the listing does not promise"
 
 
-def problems(script, listing, nstops):
-    norm = lambda t: re.findall(r"[a-z0-9']+", t.lower())
-    src = norm(json.dumps(listing, ensure_ascii=False))
-    grams = {tuple(src[i:i + 11]) for i in range(len(src) - 10)}
-    out, total = [], 0
-    for n, seg in enumerate(script["segments"]):
-        w = norm(seg["line"]); total += len(seg["line"].split())
-        i = 0
-        while i < len(w) - 10:
-            if tuple(w[i:i + 11]) in grams:
-                out.append(f'segment {n} copies the listing: "{" ".join(w[i:i + 12])}"'); i += 11
-            else:
-                i += 1
-        if hard(seg["line"], listing):
-            out.append(f'segment {n} {hard(seg["line"], listing)}')
-    if not 800 <= total <= 940:
-        out.append(f"total is {total} words; it must be 820 to 900")
-    if sum(s["kind"] == "stop" for s in script["segments"]) != nstops:
-        out.append("there must be exactly one segment per itinerary stop")
-    return out
-
-
 def reviews_segment(listing):
     """Built from the numbers alone: the API gives star counts, not reasons."""
     c, n = listing["stars_spread"], listing["review_count"]
@@ -218,8 +204,30 @@ def reviews_segment(listing):
             "facts": [f"{listing['rating']} / 5 average", f"{five:,} five-star ratings", f"{low:,} one or two-star ratings"]}
 
 
+ABBREV = re.compile(r"(?:\b(?:St|Ste|Mt|Mr|Mrs|Ms|Dr|Jr|Sr|Ft|No|vs|approx|Ave|Blvd)|\b[A-Z])\.$")
+
+
 def sentences(text):
-    return [x for x in re.split(r"(?<=[.!?])\s+(?=[A-Z0-9\"'])", text.strip()) if x]
+    out = []
+    for x in re.split(r"(?<=[.!?])\s+(?=[A-Z0-9\"'])", text.strip()):
+        if out and ABBREV.search(out[-1]):          # "St. Peter's", "U.S. Army", "J. Paul Getty" are not sentence ends
+            out[-1] += " " + x
+        elif x:
+            out.append(x)
+    return out
+
+
+COMMON = {"I", "You", "Your", "AM", "PM", "AI"}
+
+
+def grounded(text, src):
+    """Every number and proper name in the sentence appears somewhere in the listing."""
+    flat = lambda t: re.sub(r"[^a-z0-9]+", " ", t.lower()).strip()
+    words = set(src.split())
+    nums = re.findall(r"\d+", text.replace(",", ""))
+    names = [w for w in re.findall(r"(?<=[\w,;] )[A-Z][\w'\u00c0-\u017f]+", text) if w not in COMMON]
+    return all(n in words or n in src.replace(" ", "") for n in nums) and all(
+        all(p in src for p in flat(re.sub(r"'s$", "", w)).split()) for w in names)
 
 
 def correct(script, listing):
@@ -242,7 +250,7 @@ def correct(script, listing):
             new = old
             if not row.get("ok"):
                 new = str(row.get("fixed") or "").strip()
-            elif not real and re.search(r"\d|\b[A-Z][a-z]+ [A-Z]", old[1:]):   # states specifics but the quote isn't in the listing
+            elif not real and not grounded(old, src):      # no real quote, and it names something the listing doesn't
                 new = str(row.get("fixed") or "").strip()
             if new and hard(new, listing):
                 new = ""
@@ -270,7 +278,7 @@ def strings(x):
 def write(listing, pics):
     main = sum(not s["pass_by_only"] for s in listing["stops"]) or 1
     passby = len(listing["stops"]) - main
-    prompt = PROMPT.replace("{main}", str(min(190, max(70, (860 - 360 - 70 * passby) // main))))
+    prompt = PROMPT.replace("{main}", str(min(230, max(80, (1010 - 360 - 70 * passby) // main))))
     parts = [{"text": prompt + json.dumps(listing, ensure_ascii=False)}]
     for n, im in enumerate(pics):
         t = im.copy(); t.thumbnail((384, 384)); b = io.BytesIO(); t.save(b, "JPEG", quality=80)
@@ -284,6 +292,9 @@ def write(listing, pics):
     if not script:
         raise RuntimeError("no usable draft")
     script = correct(script, listing)
+    words = sum(len(x["line"].split()) for x in script["segments"])
+    if words < 600:
+        raise RuntimeError(f"only {words} words survived the fact check")
     at = next((i for i, x in enumerate(script["segments"]) if x["kind"] == "booking"), len(script["segments"]))
     if listing["review_count"]:
         script["segments"].insert(at, reviews_segment(listing))

@@ -1,14 +1,14 @@
 name: tours-build
 
 # Once a day: 8 new tours into the "tours-library" release, oldest retired, up to 5 posted as videos.
-# GitHub's timer is unreliable, so the streamer also starts this when the library is over 22 hours old.
+# GitHub's timer is unreliable, so the streamer also starts this when the library has nothing from today.
 on:
   schedule:
     - cron: "40 8 * * *"   # after Gemini's free allowance resets (midnight Pacific)
   workflow_dispatch:
     inputs:
       new:
-        description: "New tours to make"
+        description: "Daily cap on new tours"
         default: "8"
       uploads:
         description: "Daily cap on videos posted (0 = none)"
