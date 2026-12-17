@@ -163,7 +163,7 @@ def photos(p, limit=40):
 def gemini(parts, models=None):
     body = {"contents": [{"parts": parts}], "generationConfig": {"responseMimeType": "application/json", "temperature": 0.6}}
     last = None
-    for model in [m for m in models or MODELS for _ in range(3)]:
+    for model in [m for m in models or MODELS for _ in range(6)]:
         if model in SPENT:
             continue
         req = urllib.request.Request(f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
@@ -176,7 +176,7 @@ def gemini(parts, models=None):
         except urllib.error.HTTPError as e:
             last = f"{model} {e.code}"; print(last)
             if e.code == 429 and b"PerDay" in e.read():
-                SPENT.add(model); continue; time.sleep(2 if e.code == 429 else 15)
+                SPENT.add(model); continue; time.sleep(30)
         except (KeyError, json.JSONDecodeError, OSError) as e:
             last = f"{model} {type(e).__name__}"; print(last); time.sleep(8)
     raise RuntimeError(f"Gemini failed: {last}")
