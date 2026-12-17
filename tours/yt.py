@@ -124,6 +124,29 @@ def upload(t, path, privacy="public"):
     return r["id"]
 
 
+def upload_short(t, path, full_id, privacy="public"):
+    from googleapiclient.http import MediaFileUpload
+    title = f"{t['name']} in {t['city']}" if t["city"].lower() not in t["name"].lower() else t["name"]
+    stops = [x["heading"] for x in t["segments"] if x["kind"] == "stop"]
+    desc = "\n".join([f"Full tour, stop by stop: https://youtu.be/{full_id}", f"Dates and today's price: {t['url']}",
+                      "I earn a commission if you book through this link. #ad", "", "Stops: " + ", ".join(stops), "",
+                      "Made from the Viator listing with an AI voice. I have not taken this tour myself.", "", "#shorts #travel #tours"])
+    clean = lambda x: x.replace("<", "").replace(">", "")
+    r = api().videos().insert(part="snippet,status,paidProductPlacementDetails", body={
+        "snippet": {"title": clean(title)[:88] + " #shorts", "description": clean(desc)[:4900], "categoryId": "19",
+                    "tags": ["travel", "tours", t["city"]]},
+        "status": {"privacyStatus": privacy, "selfDeclaredMadeForKids": False},
+        "paidProductPlacementDetails": {"hasPaidProductPlacement": True}},
+        media_body=MediaFileUpload(path, mimetype="video/mp4", resumable=True)).execute()
+    if privacy != "private":
+        try:
+            api().commentThreads().insert(part="snippet", body={"snippet": {"videoId": r["id"], "topLevelComment": {"snippet": {
+                "textOriginal": f"{t['name']}, dates and today's price: {t['url']}\n#ad I earn a commission if you book through this link."}}}}).execute()
+        except Exception as e:
+            print("comment failed", type(e).__name__, str(e)[:200])
+    return r["id"]
+
+
 def signin():
     from google_auth_oauthlib.flow import InstalledAppFlow
     from googleapiclient.discovery import build

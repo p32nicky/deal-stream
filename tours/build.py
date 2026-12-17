@@ -86,6 +86,11 @@ def main():
             path = os.path.join(OUT, t["file"])
             os.replace(os.path.join(work, f"{code}.mp4"), path)
             gh("release", "upload", TAG, path)
+            s = os.path.join(work, f"{code}-short.mp4")
+            if os.path.exists(s):
+                t["short"] = t["file"].replace(".mp4", "-short.mp4")
+                os.replace(s, os.path.join(OUT, t["short"]))
+                gh("release", "upload", TAG, os.path.join(OUT, t["short"]))
         except Exception as e:                     # one bad tour must not stop the rest
             print("SKIPPED", code, type(e).__name__, str(e)[:300]); traceback.print_exc(limit=2)
             if len(tour.SPENT) == len(tour.MODELS):
@@ -99,7 +104,9 @@ def main():
         hist[code] = {"added": today(), "at": t["at"], "pick_city": city}
         save(idx)
         if old:
-            gh("release", "delete-asset", TAG, old["file"], "-y", check=False)
+            for f in (old["file"], old.get("short")):
+                if f:
+                    gh("release", "delete-asset", TAG, f, "-y", check=False)
         made += 1
         print(f"ADDED #{number} {t['name']} ({made}/{a.new})")
     print(f"{made} new, {len(tours)} in the library")
@@ -123,6 +130,17 @@ def main():
             save(idx)
             left -= 1
             print(f"UPLOADED https://youtu.be/{vid} {t['name']}")
+            if t.get("short"):
+                try:
+                    sp = os.path.join(OUT, t["short"])
+                    if not os.path.exists(sp):
+                        gh("release", "download", TAG, "-p", t["short"], "-D", OUT)
+                    sid = yt.upload_short(t, sp, vid)
+                    hist[t["code"]]["short"] = sid
+                    save(idx)
+                    print(f"SHORT https://youtube.com/shorts/{sid}")
+                except Exception as e:
+                    print("short upload failed", type(e).__name__, str(e)[:300])
     elif a.uploads:
         print("no channel sign-in yet: videos not posted")
     if a.new and not made:

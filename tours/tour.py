@@ -418,10 +418,15 @@ def make(code, out, number=None):
     ff.stdin.close()
     if ff.wait():
         raise RuntimeError("ffmpeg failed")
+    try:                                    # a failed Short must not lose the tour
+        import short
+        short.make(script, listing, price, stamp, pics, os.path.join(out, "work"), os.path.join(out, f"{code}-short.mp4"))
+    except Exception as e:
+        print("short failed:", type(e).__name__, str(e)[:300])
     result = {"code": code, "number": number, "name": script["name"], "city": script["city"], "url": url, "price": price,
               "checked": stamp, "rating": listing["rating"], "reviews": listing["review_count"],
               "operator": listing["operator"], "secs": round(total),
-              "segments": [{k: x.get(k) for k in ("kind", "heading", "line", "facts")} for x in script["segments"]]}
+              "segments": [{k: x.get(k) for k in ("kind", "stop", "heading", "line", "facts")} for x in script["segments"]]}
     print("DONE", mp4, f"{render.duration(mp4):.0f}s", f"{os.path.getsize(mp4) / 1e6:.0f} MB")
     return result
 
