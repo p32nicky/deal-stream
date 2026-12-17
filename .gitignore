@@ -4,3 +4,5 @@ __pycache__/
 out.txt
 maker/out/
 maker/STOP
+tours/out/
+tours/STOP

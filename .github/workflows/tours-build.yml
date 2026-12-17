@@ -1,0 +1,44 @@
+name: tours-build
+
+# Once a day: 8 new tours into the "tours-library" release, oldest retired, up to 5 posted as videos.
+# GitHub's timer is unreliable, so the streamer also starts this when the library is over 22 hours old.
+on:
+  schedule:
+    - cron: "40 8 * * *"   # after Gemini's free allowance resets (midnight Pacific)
+  workflow_dispatch:
+    inputs:
+      new:
+        description: "New tours to make"
+        default: "8"
+      uploads:
+        description: "Daily cap on videos posted (0 = none)"
+        default: "5"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tours-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-liberation
+      - run: pip install -q edge-tts pillow qrcode tzdata google-api-python-client google-auth
+      - name: Build tours
+        working-directory: tours
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VIATOR_API_KEY: ${{ secrets.VIATOR_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          YOUTUBE_CLIENT_ID: ${{ secrets.YOUTUBE_CLIENT_ID }}
+          YOUTUBE_CLIENT_SECRET: ${{ secrets.YOUTUBE_CLIENT_SECRET }}
+          TOURS_YOUTUBE_REFRESH_TOKEN: ${{ secrets.TOURS_YOUTUBE_REFRESH_TOKEN }}
+        run: python -u build.py --new "${{ github.event.inputs.new || '8' }}" --uploads "${{ github.event.inputs.uploads || '5' }}"
