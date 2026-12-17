@@ -176,7 +176,8 @@ def gemini(parts, models=None):
         except urllib.error.HTTPError as e:
             last = f"{model} {e.code}"; print(last)
             if e.code == 429 and b"PerDay" in e.read():
-                SPENT.add(model); continue; time.sleep(30)
+                SPENT.add(model); continue
+            time.sleep(30)
         except (KeyError, json.JSONDecodeError, OSError) as e:
             last = f"{model} {type(e).__name__}"; print(last); time.sleep(8)
     raise RuntimeError(f"Gemini failed: {last}")
