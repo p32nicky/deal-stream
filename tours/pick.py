@@ -27,9 +27,11 @@ def city_ids():
 def good(code):
     p = viator(f"/products/{code}")
     stops = p.get("itinerary", {}).get("itineraryItems") or []
-    text = sum(len(s.get("description") or "") for s in stops)
+    stop_words = sum(len((s.get("description") or "").split()) for s in stops)
+    words = stop_words + len((p.get("description") or "").split()) + sum(
+        len((x.get("otherDescription") or x.get("description") or "").split()) for k in ("inclusions", "exclusions", "additionalInfo") for x in p.get(k, []))
     return (p.get("status") == "ACTIVE" and p.get("itinerary", {}).get("itineraryType") == "STANDARD"
-            and 3 <= len(stops) <= 8 and text >= 900 and len(p.get("images", [])) >= 10)
+            and 3 <= len(stops) <= 8 and stop_words >= 300 and words >= 750 and len(p.get("images", [])) >= 10)
 
 
 def pick(n, used_codes, recent_cities):
@@ -49,7 +51,7 @@ def pick(n, used_codes, recent_cities):
                     or any(w in x["title"].lower() for w in SKIP)):
                 continue
             tries += 1
-            if tries > 8:
+            if tries > 12:
                 break
             if good(x["productCode"]):
                 out.append((city, x["productCode"]))

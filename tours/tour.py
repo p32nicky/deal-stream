@@ -42,7 +42,7 @@ listing's photos, numbered from 0 in the order attached. Return one JSON object:
    "photos": photo numbers that truly show what is being talked about, best first, 3 to 6 of them} ]}
 
 Order: intro, one segment per itinerary stop in listing order, included, know, booking.
-TOTAL spoken length must be 960 to 1060 words (the fact check will trim some): about {main} words for each main stop, 70 for each pass-by stop,
+TOTAL spoken length must be about {total} words. If you run out of facts in the listing, stop early: never pad: about {main} words for each main stop, 70 for each pass-by stop,
 90 for the intro, and 90 each for included, know and booking.
 
 Rules:
@@ -276,10 +276,18 @@ def strings(x):
     return [str(x)]
 
 
+def richness(listing):
+    """Words of real material in a listing."""
+    return len(" ".join([listing["description"] or "", *[s["text"] or "" for s in listing["stops"]],
+                         *[x or "" for k in ("included", "not_included", "good_to_know", "meeting_point") for x in listing[k]]]).split())
+
+
 def write(listing, pics):
     main = sum(not s["pass_by_only"] for s in listing["stops"]) or 1
     passby = len(listing["stops"]) - main
-    prompt = PROMPT.replace("{main}", str(min(230, max(80, (1010 - 360 - 70 * passby) // main))))
+    # Ask only for what the listing can support; a higher target makes the model pad from memory, and that all gets cut.
+    total = int(max(680, min(1010, 0.85 * richness(listing))))
+    prompt = PROMPT.replace("{total}", str(total)).replace("{main}", str(min(230, max(70, (total - 360 - 70 * passby) // main))))
     parts = [{"text": prompt + json.dumps(listing, ensure_ascii=False)}]
     for n, im in enumerate(pics):
         t = im.copy(); t.thumbnail((384, 384)); b = io.BytesIO(); t.save(b, "JPEG", quality=80)
@@ -294,7 +302,7 @@ def write(listing, pics):
         raise RuntimeError("no usable draft")
     script = correct(script, listing)
     words = sum(len(x["line"].split()) for x in script["segments"])
-    if words < 600:
+    if words < 480:
         raise RuntimeError(f"only {words} words survived the fact check")
     at = next((i for i, x in enumerate(script["segments"]) if x["kind"] == "booking"), len(script["segments"]))
     if listing["review_count"]:
